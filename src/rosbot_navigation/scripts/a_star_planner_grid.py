@@ -6,6 +6,21 @@ from collections import deque
 from nav_msgs.msg import OccupancyGrid, Path
 from geometry_msgs.msg import PoseStamped
 import math
+import heapq
+from typing import Tuple, Dict, List, Set
+
+Position = Tuple[int, int]
+
+class Node:
+    def __init__(self, position, parent: "Node" = None):
+        self.position: Position = position  # (x, y)
+        self.parent: Node = parent
+        self.g: int = 0    # Cost from start to current node
+        self.h: float = 0  # Heuristic cost to goal
+        self.f: float = 0  # Total cost
+    
+    def __lt__(self, other: "Node"):
+        return self.f < other.f
 
 class AStarPlanner:
     def __init__(self):
@@ -66,7 +81,7 @@ class AStarPlanner:
 
         # Run Astart here 
         # This is your time to code, what are arguments that need to be passed? 
-        found, path = self.astar(False) 
+        found, path = self.astar(graph, start, goal) 
 
         if found:
             rospy.loginfo(f"Path found with {len(path)} steps.")
@@ -265,15 +280,57 @@ class AStarPlanner:
         path.reverse()  # Reverse the path to get it from start to goal
         return path
 
-    def astar(self, empty):
+    def astar(self,
+              graph: Dict[Position, List[Position]],
+              start: Position,
+              goal: Position) -> Tuple[bool, List[Position]]:
         """
         Perform A Star's algorithm to find the shortest path from start to goal.
         
         """
-        print("Where am I going?")
-        print("What is my purpose?")
+        start_node = Node(start)
+        goal_node = Node(goal)
+
+        open: List[Tuple[float, Node]] = []
+        heapq.heappush(open, (start_node.f, start_node))
+        closed: Set[Position] = set()
+
+        g_scores: Dict[Position, float] = {start: 0}
+
+        while open:
+            _, current = heapq.heappop(open)
+            current: Node
+            if current.position == goal_node.position:
+                # Reconstruct path by following parents
+                path = []
+                while current:
+                    path.append(current.position)
+                    current = current.parent
+                return True, path[::-1]
+
+            closed.add(current.position)
+
+            for neighbor_pos in graph.get(current.position, []):
+                # Skip if already evaluated
+                if neighbor_pos in closed:
+                    continue
+
+                tentative_g = current.g + 1
+                if neighbor_pos in g_scores and tentative_g >= g_scores[neighbor_pos]:
+                    continue  # existing path is better
+                # Create neighbor node
+                neighbor_node = Node(neighbor_pos, current)
+                neighbor_node.g = tentative_g
+                dx = neighbor_node.position[0] - goal_node.position[0]
+                dy = neighbor_node.position[1] - goal_node.position[1]
+                neighbor_node.h = math.sqrt(dx**2 + dy**2)
+                neighbor_node.f = neighbor_node.g + neighbor_node.h
+
+                g_scores[neighbor_pos] = tentative_g  # Update g score
+                
+                heapq.heappush(open, (neighbor_node.f, neighbor_node))  # Add neighbor to open
         
-        # No path found
+        rospy.logwarn("Exiting A* without finding a path")
         return False, []
 
     def publish_path(self, path_cells):
